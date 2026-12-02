@@ -8,6 +8,10 @@ import { errorHandler, notFound } from "./src/middleware/error.js"
 import adminRoutes from "./src/routes/admin.routes.js"
 import menuRoutes from "./src/routes/menu.routes.js"
 import orderRoutes from "./src/routes/order.routes.js"
+import profileRoutes from "./src/routes/profile.routes.js"
+import subscriptionRoutes, {
+  stripeWebhookHandler,
+} from "./src/routes/payment.routes.js"
 import uploadRoutes from "./src/routes/upload.routes.js"
 import vendorRoutes from "./src/routes/vendor.routes.js"
 
@@ -48,6 +52,7 @@ app.use("/api/upload", uploadRoutes)
 app.use("/api/vendor", vendorRoutes)
 app.use("/api/orders", orderRoutes)
 app.use("/api/admin", adminRoutes)
+app.use("/api/profile", profileRoutes)
 
 app.use(notFound)
 app.use(errorHandler)
