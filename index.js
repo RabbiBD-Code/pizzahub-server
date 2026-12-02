@@ -5,6 +5,7 @@ import express from "express"
 
 import { closeDatabase, connectToDatabase } from "./src/db.js"
 import { errorHandler, notFound } from "./src/middleware/error.js"
+import adminRoutes from "./src/routes/admin.routes.js"
 import menuRoutes from "./src/routes/menu.routes.js"
 import orderRoutes from "./src/routes/order.routes.js"
 import uploadRoutes from "./src/routes/upload.routes.js"
@@ -46,6 +47,7 @@ app.use("/api/menu", menuRoutes)
 app.use("/api/upload", uploadRoutes)
 app.use("/api/vendor", vendorRoutes)
 app.use("/api/orders", orderRoutes)
+app.use("/api/admin", adminRoutes)
 
 app.use(notFound)
 app.use(errorHandler)
