@@ -18,7 +18,16 @@ import vendorRoutes from "./src/routes/vendor.routes.js"
 /**
  * PizzaHub API — Express entry point.
  *
- * Route map grows with each module; see README.md for the full endpoint list.
+ * Route map:
+ *   GET   /api/health
+ *   /api/menu         public menu, item detail, reviews
+ *   /api/vendor       menu CRUD + incoming orders (vendor role)
+ *   /api/orders       place, list and cancel orders (signed in)
+ *   /api/admin        users, menu review, transactions (admin role)
+ *   /api/subscription Stripe Checkout for the Premium plan
+ *   /api/profile      own profile
+ *   /api/upload       ImgBB image uploads
+ *   POST  /api/webhooks/stripe   raw-body Stripe webhook
  */
 const app = express()
 const PORT = Number.parseInt(process.env.PORT ?? "5000", 10)
@@ -34,6 +43,14 @@ app.use(
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
   })
+)
+
+// The Stripe webhook needs the exact raw bytes to check the signature, so it
+// is registered BEFORE express.json().
+app.post(
+  "/api/webhooks/stripe",
+  express.raw({ type: "application/json" }),
+  stripeWebhookHandler
 )
 
 // 10 MB so menu images can travel as base64 in the request body.
@@ -53,6 +70,7 @@ app.use("/api/vendor", vendorRoutes)
 app.use("/api/orders", orderRoutes)
 app.use("/api/admin", adminRoutes)
 app.use("/api/profile", profileRoutes)
+app.use("/api/subscription", subscriptionRoutes)
 
 app.use(notFound)
 app.use(errorHandler)
