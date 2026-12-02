@@ -1,0 +1,28 @@
+{
+  "name": "pizzahub-server",
+  "version": "1.0.0",
+  "description": "Express + MongoDB API for PizzaHub: JWT auth with roles, menu, orders, admin tools and Stripe subscriptions.",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "keywords": [
+    "pizzahub",
+    "express",
+    "mongodb",
+    "stripe",
+    "jwt"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongodb": "^7.9.1",
+    "stripe": "^18.5.0"
+  }
+}
