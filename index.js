@@ -1,0 +1,70 @@
+import "dotenv/config"
+
+import cors from "cors"
+import express from "express"
+
+import { closeDatabase, connectToDatabase } from "./src/db.js"
+import { errorHandler, notFound } from "./src/middleware/error.js"
+
+/**
+ * PizzaHub API — Express entry point.
+ *
+ * Route map grows with each module; see README.md for the full endpoint list.
+ */
+const app = express()
+const PORT = Number.parseInt(process.env.PORT ?? "5000", 10)
+
+const corsOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean)
+
+app.use(
+  cors({
+    origin: corsOrigins,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  })
+)
+
+// 10 MB so menu images can travel as base64 in the request body.
+app.use(express.json({ limit: "10mb" }))
+
+app.get("/api/health", (_req, res) => {
+  res.json({
+    ok: true,
+    service: "pizzahub-api",
+    time: new Date().toISOString(),
+  })
+})
+
+app.use(notFound)
+app.use(errorHandler)
+
+async function start() {
+  try {
+    await connectToDatabase()
+  } catch (error) {
+    console.error("Could not connect to MongoDB:", error.message)
+    process.exit(1)
+  }
+
+  const server = app.listen(PORT, () => {
+    console.log(`PizzaHub API listening on http://localhost:${PORT}`)
+    console.log(`CORS allowed origin(s): ${corsOrigins.join(", ")}`)
+  })
+
+  const shutdown = async (signal) => {
+    console.log(`\n${signal} received — shutting down…`)
+    server.close(async () => {
+      await closeDatabase()
+      process.exit(0)
+    })
+  }
+
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.on(signal, () => shutdown(signal))
+  }
+}
+
+start()
