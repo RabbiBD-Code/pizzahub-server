@@ -377,4 +377,131 @@ router.delete("/menu/:id", async (req, res) => {
   res.json({ ok: true, message: "Menu item deleted." })
 })
 
+/* -------------------------------------------------------------------------- */
+/* Customer orders for this vendor                                            */
+/* -------------------------------------------------------------------------- */
+
+/** GET /api/vendor/orders — paginated, newest first (?status=&page=&pageSize=) */
+router.get("/orders", async (req, res) => {
+  const page = Math.max(1, readInt(req.query.page) ?? 1)
+  const pageSize = Math.min(50, Math.max(1, readInt(req.query.pageSize) ?? 10))
+
+  const filter = { vendorId: req.user.id }
+  if (typeof req.query.status === "string" && isOrderStatus(req.query.status)) {
+    filter.status = req.query.status
+  }
+
+  const orders = collection(ORDERS)
+  const total = await orders.countDocuments(filter)
+  const pageCount = Math.max(1, Math.ceil(total / pageSize))
+
+  const docs = await orders
+    .find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .skip((page - 1) * pageSize)
+    .limit(pageSize)
+    .toArray()
+
+  res.json({
+    orders: docs.map(toOrder).filter(Boolean),
+    total,
+    page: Math.min(page, pageCount),
+    pageSize,
+    pageCount,
+  })
+})
+
+/** GET /api/vendor/orders/recent?limit=5 — short list for the overview. */
+router.get("/orders/recent", async (req, res) => {
+  const limit = Math.min(20, Math.max(1, readInt(req.query.limit) ?? 5))
+
+  const docs = await collection(ORDERS)
+    .find({ vendorId: req.user.id })
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(limit)
+    .toArray()
+
+  res.json({ orders: docs.map(toOrder).filter(Boolean) })
+})
+
+/** GET /api/vendor/orders/stats — pending / accepted / rejected counters. */
+router.get("/orders/stats", async (req, res) => {
+  res.json(await orderStatsFor({ vendorId: req.user.id }))
+})
+
+/**
+ * PATCH /api/vendor/orders/:id — accept or reject a pending order.
+ * Body: { action: "accept" | "reject" }
+ */
+router.patch("/orders/:id", async (req, res) => {
+  const objectId = toObjectId(req.params.id)
+  if (!objectId) return res.status(404).json({ error: "Order not found." })
+
+  const order = await collection(ORDERS).findOne({ _id: objectId })
+
+  if (!order) return res.status(404).json({ error: "Order not found." })
+  if (String(order.vendorId) !== req.user.id) {
+    return res
+      .status(403)
+      .json({ error: "That order belongs to another vendor." })
+  }
+  if (order.status !== "pending") {
+    return res.status(409).json({
+      error: "This order has already been handled.",
+      status: order.status,
+    })
+  }
+
+  const action = readString(req.body?.action, 10).toLowerCase()
+  if (action !== "accept" && action !== "reject") {
+    return res
+      .status(400)
+      .json({ error: "Choose to accept or reject this order." })
+  }
+
+  const status = action === "accept" ? "accepted" : "rejected"
+  const now = new Date()
+
+  await collection(ORDERS).updateOne(
+    { _id: objectId, status: "pending" },
+    {
+      $set: { status, updatedAt: now },
+      $push: { statusHistory: { status, at: now } },
+    }
+  )
+
+  const updated = await collection(ORDERS).findOne({ _id: objectId })
+
+  res.json({
+    order: toOrder(updated),
+    message: `Order ${status}.`,
+  })
+})
+
+/* -------------------------------------------------------------------------- */
+/* Overview                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/** GET /api/vendor — everything the vendor overview page needs. */
+router.get("/", async (req, res) => {
+  const [menu, orders, planUsage] = await Promise.all([
+    vendorMenuStats(req.user.id),
+    orderStatsFor({ vendorId: req.user.id }),
+    checkCanAddItem(req.user.id, req.user.subscriptionPlan),
+  ])
+
+  res.json({
+    menu,
+    orders,
+    plan: {
+      plan: req.user.subscriptionPlan,
+      expiresAt: req.user.subscriptionExpiresAt,
+      activeItems: planUsage.activeCount,
+      activeLimit: Number.isFinite(planUsage.activeLimit)
+        ? planUsage.activeLimit
+        : null,
+    },
+  })
+})
+
 export default router
