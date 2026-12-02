@@ -6,6 +6,7 @@ import express from "express"
 import { closeDatabase, connectToDatabase } from "./src/db.js"
 import { errorHandler, notFound } from "./src/middleware/error.js"
 import menuRoutes from "./src/routes/menu.routes.js"
+import uploadRoutes from "./src/routes/upload.routes.js"
 
 /**
  * PizzaHub API — Express entry point.
@@ -40,6 +41,7 @@ app.get("/api/health", (_req, res) => {
 })
 
 app.use("/api/menu", menuRoutes)
+app.use("/api/upload", uploadRoutes)
 
 app.use(notFound)
 app.use(errorHandler)
