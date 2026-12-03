@@ -146,6 +146,15 @@ router.get("/users", async (req, res) => {
   })
 })
 
+/** GET /api/admin/users/:id — one user, used by the block/unblock dialog. */
+router.get("/users/:id", async (req, res) => {
+  const doc = await collection(USERS).findOne(userIdFilter(req.params.id))
+
+  if (!doc) return res.status(404).json({ error: "User not found." })
+
+  res.json({ user: toAdminUser(doc) })
+})
+
 /** PATCH /api/admin/users/:id — Body: { isBlocked: true | false } */
 router.patch("/users/:id", async (req, res) => {
   const targetId = req.params.id

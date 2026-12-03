@@ -5,7 +5,8 @@ import { TRANSACTIONS, USERS, collection } from "../db.js"
 import { requireAuth, requireRole } from "../middleware/auth.js"
 import { userIdFilter } from "../helpers/ids.js"
 import { toTransaction } from "../helpers/transactions.js"
-import { readInt } from "../helpers/validate.js"
+import { FREE_ACTIVE_ITEM_LIMIT, checkCanAddItem } from "../helpers/plan.js"
+import { readInt, readString } from "../helpers/validate.js"
 
 /**
  * Stripe Checkout for the vendor Premium plan (30 days).
@@ -154,17 +155,50 @@ router.get("/transactions", requireRole("vendor"), async (req, res) => {
   res.json({ transactions: docs.map(toTransaction).filter(Boolean) })
 })
 
-/** GET /api/subscription — plan details for the subscription page. */
-router.get("/", requireRole("vendor"), async (req, res) => {
-  const expiresAt = req.user.subscriptionExpiresAt
-  const active =
-    req.user.subscriptionPlan === "premium" &&
-    expiresAt &&
-    expiresAt.getTime() > Date.now()
+/**
+ * GET /api/subscription — plan usage.
+ *
+ * Without `vendorId` a vendor sees their own plan; with `vendorId` only an
+ * admin may read somebody else's plan (used when approving menu items).
+ */
+router.get("/", async (req, res) => {
+  const requestedVendorId = readString(req.query.vendorId, 64)
+  const targetId = requestedVendorId || req.user.id
+  const isSelf = targetId === req.user.id
+
+  if (!isSelf && req.user.role !== "admin") {
+    return res
+      .status(403)
+      .json({ error: "You do not have permission to view that plan." })
+  }
+
+  let plan = req.user.subscriptionPlan
+  let expiresAt = req.user.subscriptionExpiresAt
+
+  if (!isSelf) {
+    const target = await collection(USERS).findOne(userIdFilter(targetId))
+
+    if (!target) return res.status(404).json({ error: "Vendor not found." })
+
+    plan = target.subscriptionPlan === "premium" ? "premium" : "free"
+    expiresAt = target.subscriptionExpiresAt
+      ? new Date(target.subscriptionExpiresAt)
+      : null
+
+    if (expiresAt && expiresAt.getTime() < Date.now()) {
+      plan = "free"
+      expiresAt = null
+    }
+  }
+
+  const activeCount = await checkCanAddItem(targetId, plan)
 
   res.json({
-    plan: active ? "premium" : "free",
+    plan,
     expiresAt: expiresAt || null,
+    activeItems: activeCount.activeCount,
+    activeLimit: plan === "premium" ? null : FREE_ACTIVE_ITEM_LIMIT,
+    freeLimit: FREE_ACTIVE_ITEM_LIMIT,
     amount: premiumAmount(),
     currency: premiumCurrency(),
     premiumDays: PREMIUM_DAYS,
