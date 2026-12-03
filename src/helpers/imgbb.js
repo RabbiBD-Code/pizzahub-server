@@ -5,6 +5,7 @@
  */
 
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024
+const UPLOAD_TIMEOUT_MS = 60_000
 
 export function stripDataUrlPrefix(value) {
   const match = /^data:image\/[a-z+.-]+;base64,(.+)$/i.exec(String(value))
@@ -34,16 +35,42 @@ export async function uploadBase64ToImgBB(base64, name = "") {
   body.set("image", image)
   if (name) body.set("name", name)
 
-  const response = await fetch(
-    `https://api.imgbb.com/1/upload?key=${encodeURIComponent(apiKey)}`,
-    { method: "POST", body }
-  )
+  let response
+
+  try {
+    response = await fetch(
+      `https://api.imgbb.com/1/upload?key=${encodeURIComponent(apiKey)}`,
+      { method: "POST", body, signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) }
+    )
+  } catch {
+    throw new Error(
+      "The image host did not respond in time. Please try again."
+    )
+  }
 
   const payload = await response.json().catch(() => null)
   const url = payload?.data?.url || payload?.data?.display_url
 
   if (!response.ok || !payload?.success || !url) {
-    throw new Error(payload?.error?.message || "The image could not be uploaded.")
+    const hostMessage = payload?.error?.message || ""
+
+    // The key itself is wrong (or expired) — tell the operator exactly that
+    // instead of echoing a cryptic message back to the customer.
+    if (response.status === 400 && hostMessage.toLowerCase().includes("key")) {
+      throw new Error(
+        "Image uploads are not working: IMGBB_API_KEY is missing or invalid. " +
+          "Replace it in .env with a valid key from https://api.imgbb.com/ " +
+          "and restart the server."
+      )
+    }
+
+    if (response.status === 429) {
+      throw new Error(
+        "Image uploads are temporarily rate limited. Please try again shortly."
+      )
+    }
+
+    throw new Error(hostMessage || "The image could not be uploaded.")
   }
 
   return url
