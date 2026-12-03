@@ -176,7 +176,7 @@ Response: `{ items, total, page, pageSize, pageCount, count }`
 | GET | `/api/vendor/orders/recent` | `?limit=` |
 | GET | `/api/vendor/orders/stats` | Per-status counters |
 | PATCH | `/api/vendor/orders/:id` | `{ action: "accept" \| "reject" }` — pending only, once |
-| GET | `/api/subscription` | Plan usage |
+| GET | `/api/subscription` | Plan usage — own plan by default, `?vendorId=` for an admin looking up a vendor (403 for anyone else) |
 | POST | `/api/subscription/checkout` | Creates the Stripe Checkout Session → `{ url }` |
 | GET | `/api/subscription/checkout/:sessionId` | Payment status for the success page |
 | GET | `/api/subscription/transactions` | Own payment history |
@@ -187,6 +187,7 @@ Response: `{ items, total, page, pageSize, pageCount, count }`
 | --- | --- | --- |
 | GET | `/api/admin/stats` | `{ userStats, menuStats, transactionStats }` |
 | GET | `/api/admin/users` | `?q=&role=&page=&pageSize=` |
+| GET | `/api/admin/users/:id` | One user (`{ user }`), 404 when the id is unknown |
 | PATCH | `/api/admin/users/:id` | `{ isBlocked: true\|false }` (never self, never an admin) |
 | GET | `/api/admin/menu` | `?q=&category=&vendorId=&status=&page=&pageSize=` |
 | GET | `/api/admin/menu/vendors` | Filter options |
