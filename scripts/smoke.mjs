@@ -43,12 +43,38 @@ async function check(label, path, opts = {}, expect = 200) {
   return body
 }
 
+/**
+ * For endpoints whose answer depends on whether the Stripe keys are still
+ * placeholders: 503 while they are, a real status once they are configured.
+ */
+async function checkEither(label, path, opts, expects) {
+  const res = await fetch(API + path, opts)
+  const body = await res.json().catch(() => null)
+  const ok = expects.includes(res.status)
+  if (!ok) failures++
+  console.log(
+    `${ok ? "PASS" : "FAIL"} ${res.status} (want ${expects.join(" or ")}) ${label}` +
+      (ok ? "" : ` -> ${JSON.stringify(body).slice(0, 200)}`)
+  )
+  return body
+}
+
 console.log("== public ==")
 await check("health", "/api/health")
 await check("menu search", "/api/menu?search=pizza&sort=price-asc")
 await check("menu location", "/api/menu?location=dhaka")
 await check("bad category 400", "/api/menu?category=nope", {}, 400)
 await check("categories", "/api/menu/categories")
+
+// The browse page asks for everything at once, so this must never paginate.
+const everything = await check("menu pageSize=all", "/api/menu?pageSize=all")
+const gotEverything =
+  everything.pageCount === 1 && everything.items.length === everything.total
+if (!gotEverything) failures++
+console.log(
+  `${gotEverything ? "PASS" : "FAIL"} pageSize=all returns every item in one page ` +
+    `(items=${everything.items.length} total=${everything.total} pageCount=${everything.pageCount})`
+)
 
 const publicItem = await db
   .collection("menuItems")
@@ -341,12 +367,23 @@ await check(
 )
 
 console.log("\n== stripe ==")
-await check("checkout unconfigured 503", "/api/subscription/checkout", {
-  method: "POST",
-  headers: json(V),
-  body: "{}",
-}, 503)
-await check("webhook unconfigured 503", "/api/webhooks/stripe", { method: "POST", body: "{}" }, 503)
+// 503 while STRIPE_SECRET_KEY is still a placeholder; once it is real the
+// answer depends on the vendor's plan (400 = already premium, 200 = a new
+// Checkout Session). Either way the route must answer instead of crashing.
+await checkEither(
+  "checkout answers without crashing",
+  "/api/subscription/checkout",
+  { method: "POST", headers: json(V), body: "{}" },
+  [400, 200, 503]
+)
+// 503 while STRIPE_WEBHOOK_SECRET is a placeholder; 400 once it is real and
+// the unsigned payload fails signature verification. Never 200.
+await checkEither(
+  "webhook rejects an unsigned payload",
+  "/api/webhooks/stripe",
+  { method: "POST", body: "{}" },
+  [400, 503]
+)
 
 // Remove the orders this test created so the demo data stays clean.
 await db.collection("orders").deleteMany({ deliveryAddress: address })
