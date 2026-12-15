@@ -22,13 +22,29 @@ import {
 const router = Router()
 
 const DEFAULT_SORT = { isFeatured: -1, rating: -1, createdAt: -1, _id: -1 }
+const DEFAULT_PAGE_SIZE = 12
 const MAX_PAGE_SIZE = 60
 
+/**
+ * Reads the window the caller asked for.
+ *
+ * `pageSize=all` (or `pageSize=0`) means "no window" — return every matching
+ * item in one response. The public menu page uses that so the whole catalogue
+ * renders at once instead of hiding items behind page links.
+ *
+ * Anything else is a normal window, capped at MAX_PAGE_SIZE.
+ */
 function parsePagination(query) {
+  const raw = query.pageSize ?? query.limit
+
+  if (raw === "all" || raw === "0") {
+    return { page: 1, pageSize: 0, skip: 0 }
+  }
+
   const page = Math.max(1, Number.parseInt(query.page, 10) || 1)
   const pageSize = Math.min(
     MAX_PAGE_SIZE,
-    Math.max(1, Number.parseInt(query.pageSize ?? query.limit, 10) || 12)
+    Math.max(1, Number.parseInt(raw, 10) || DEFAULT_PAGE_SIZE)
   )
   return { page, pageSize, skip: (page - 1) * pageSize }
 }
@@ -36,7 +52,8 @@ function parsePagination(query) {
 /**
  * GET /api/menu
  * Query params: search, category, location, sort, featured, page, pageSize,
- * limit (alias for pageSize). Only approved + active items are returned.
+ * limit (alias for pageSize). `pageSize=all` returns every match.
+ * Only approved + active items are returned.
  */
 router.get("/", optionalAuth, async (req, res) => {
   const { search, category, location, featured, sort } = req.query
@@ -69,13 +86,15 @@ router.get("/", optionalAuth, async (req, res) => {
 
   const db = collection(MENU_ITEMS)
   const total = await db.countDocuments(filter)
-  const pageCount = Math.max(1, Math.ceil(total / pageSize))
-  const docs = await db
-    .find(filter)
-    .sort(sortSpec)
-    .skip(skip)
-    .limit(pageSize)
-    .toArray()
+
+  // pageSize === 0 means the caller wants everything, so there is one page
+  // and no window to apply.
+  const fetchAll = pageSize === 0
+  const pageCount = fetchAll ? 1 : Math.max(1, Math.ceil(total / pageSize))
+
+  let cursor = db.find(filter).sort(sortSpec)
+  if (!fetchAll) cursor = cursor.skip(skip).limit(pageSize)
+  const docs = await cursor.toArray()
 
   const items = docs.map((doc) => toMenuItem(doc)).filter(Boolean)
 
