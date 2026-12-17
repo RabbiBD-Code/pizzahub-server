@@ -18,3 +18,5 @@ npm-debug.log*
 # build output
 dist/
 coverage/
+
+.vercel

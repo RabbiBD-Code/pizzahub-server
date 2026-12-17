@@ -1,23 +1,16 @@
+
 {
   "name": "pizzahub-server",
   "version": "1.0.0",
-  "description": "Express + MongoDB API for PizzaHub: JWT auth with roles, menu, orders, admin tools and Stripe subscriptions.",
+  "description": "Express + MongoDB API for PizzaHub",
   "type": "module",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
     "dev": "node --watch index.js",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "vercel-build": "echo 'PizzaHub API ready'"
   },
-  "keywords": [
-    "pizzahub",
-    "express",
-    "mongodb",
-    "stripe",
-    "jwt"
-  ],
-  "author": "",
-  "license": "ISC",
   "dependencies": {
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
