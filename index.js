@@ -68,6 +68,27 @@ app.get("/api/health", (_req, res) => {
   })
 })
 
+// Friendly landing page so opening the deployment URL in a browser does not
+// look like a broken 404.
+app.get("/", (_req, res) => {
+  res.json({
+    ok: true,
+    service: "pizzahub-api",
+    time: new Date().toISOString(),
+    endpoints: {
+      health: "GET /api/health",
+      menu: "GET /api/menu, GET /api/menu/:slug",
+      orders: "POST /api/orders, GET /api/orders",
+      vendor: "/api/vendor",
+      admin: "/api/admin",
+      profile: "GET /api/profile",
+      subscription: "/api/subscription",
+      upload: "POST /api/upload",
+      stripeWebhook: "POST /api/webhooks/stripe",
+    },
+  })
+})
+
 // On Vercel there is no start-up phase, so the connection is opened lazily on
 // the first request. `connectToDatabase()` is memoised, warm instances reuse
 // the existing client.
