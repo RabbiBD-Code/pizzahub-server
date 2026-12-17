@@ -3,8 +3,12 @@ import { MongoClient } from "mongodb"
 /**
  * Single Mongo connection shared by every route.
  *
- * `connectToDatabase()` runs once at start-up (from index.js), then all
- * routes call `collection("menuItems")` etc. to get a handle.
+ * Locally, `index.js` calls `connectToDatabase()` once at start-up. On Vercel
+ * the module is imported by the platform instead, so `index.js` awaits the
+ * same function from a middleware on the first request.
+ *
+ * The connection state lives on `globalThis` so a warm function instance keeps
+ * its client between requests instead of opening a new one every time.
  */
 
 const MONGODB_URI = process.env.MONGODB_URI
@@ -17,29 +21,50 @@ export const MENU_ITEMS = "menuItems"
 export const ORDERS = "orders"
 export const TRANSACTIONS = "transactions"
 
-let client = null
-let database = null
+const state = (globalThis.__pizzahubDb ??= {
+  client: null,
+  database: null,
+  connecting: null,
+})
 
 export async function connectToDatabase() {
-  if (!MONGODB_URI) {
-    throw new Error("MONGODB_URI is missing from the server .env file.")
+  if (state.database) return state.database
+
+  // Concurrent first requests share one handshake instead of racing.
+  if (!state.connecting) {
+    state.connecting = (async () => {
+      if (!MONGODB_URI) {
+        throw new Error("MONGODB_URI is missing from the server .env file.")
+      }
+
+      const client = new MongoClient(MONGODB_URI)
+      await client.connect()
+      const database = client.db(DATABASE_NAME)
+
+      await ensureIndexes(database)
+
+      state.client = client
+      state.database = database
+
+      console.log(`Connected to MongoDB database "${DATABASE_NAME}"`)
+      return database
+    })().catch((error) => {
+      // Allow the next request to retry a failed handshake.
+      state.connecting = null
+      throw error
+    })
   }
 
-  client = new MongoClient(MONGODB_URI)
-  await client.connect()
-  database = client.db(DATABASE_NAME)
-
-  await ensureIndexes(database)
-
-  console.log(`Connected to MongoDB database "${DATABASE_NAME}"`)
-  return database
+  return state.connecting
 }
 
 export function getDb() {
-  if (!database) {
-    throw new Error("Database is not connected yet — call connectToDatabase().")
+  if (!state.database) {
+    throw new Error(
+      "Database is not connected yet — await connectToDatabase() first."
+    )
   }
-  return database
+  return state.database
 }
 
 export function collection(name) {
@@ -61,7 +86,7 @@ async function ensureIndexes(db) {
     try {
       await db.collection(name).createIndex(keys)
     } catch (error) {
-      // An index from the seed scripts may already exist under another
+      // An index from a seed script may already exist under another
       // name — that is fine, indexes are an optimisation, not a requirement.
       console.warn(`Index skipped on ${name}: ${error.message}`)
     }
@@ -69,5 +94,8 @@ async function ensureIndexes(db) {
 }
 
 export async function closeDatabase() {
-  if (client) await client.close()
+  if (state.client) await state.client.close()
+  state.client = null
+  state.database = null
+  state.connecting = null
 }

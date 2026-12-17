@@ -37,6 +37,19 @@ const corsOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")
   .map((origin) => origin.trim())
   .filter(Boolean)
 
+/**
+ * Stripe signs the exact bytes it sent. The Vercel Node runtime can hand
+ * Express an already-parsed JSON body, so normalise it back to a Buffer
+ * before body-parser runs — otherwise `express.raw()` has nothing to read.
+ */
+function stripeRawBody(req, _res, next) {
+  if (!Buffer.isBuffer(req.body) && req.body && typeof req.body === "object") {
+    req.body = Buffer.from(JSON.stringify(req.body))
+    req._body = true
+  }
+  next()
+}
+
 app.use(
   cors({
     origin: corsOrigins,
@@ -45,17 +58,8 @@ app.use(
   })
 )
 
-// The Stripe webhook needs the exact raw bytes to check the signature, so it
-// is registered BEFORE express.json().
-app.post(
-  "/api/webhooks/stripe",
-  express.raw({ type: "application/json" }),
-  stripeWebhookHandler
-)
-
-// 10 MB so menu images can travel as base64 in the request body.
-app.use(express.json({ limit: "10mb" }))
-
+// Registered before anything that needs MongoDB, so health checks keep
+// answering even when the database is unreachable.
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
@@ -63,6 +67,27 @@ app.get("/api/health", (_req, res) => {
     time: new Date().toISOString(),
   })
 })
+
+// On Vercel there is no start-up phase, so the connection is opened lazily on
+// the first request. `connectToDatabase()` is memoised, warm instances reuse
+// the existing client.
+app.use((_req, _res, next) => {
+  connectToDatabase().then(() => next(), next)
+})
+
+// The Stripe webhook needs the exact raw bytes to check the signature, so it
+// is registered BEFORE express.json().
+app.post(
+  "/api/webhooks/stripe",
+  stripeRawBody,
+  express.raw({ type: "application/json" }),
+  stripeWebhookHandler
+)
+
+// 10 MB so menu images can travel as base64 in the request body.
+// Heads up: Vercel caps request bodies at 4.5 MB, so images sent this way must
+// stay well under that (or go straight to ImgBB from the client).
+app.use(express.json({ limit: "10mb" }))
 
 app.use("/api/menu", menuRoutes)
 app.use("/api/upload", uploadRoutes)
@@ -101,4 +126,13 @@ async function start() {
   }
 }
 
-start()
+/**
+ * Vercel imports the app below and serves it as a single function — there is
+ * no long-lived process there, so the listener and the shutdown handlers only
+ * run when the API is started locally (`npm start` / `npm run dev`).
+ */
+export default app
+
+if (!process.env.VERCEL) {
+  start()
+}
